@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ChatGPT <noreply@example.com>
+Date: Wed, 1 Jan 2025 00:00:00 +0000
+Subject: [PATCH] Fix PlayerItemConsumeEvent replacement slot desync
+
+When plugins keep or restore the consumed stack through
+PlayerItemConsumeEvent#setReplacement, the server keeps the item but the
+client removes it because no slot update is sent if the replacement stack
+is identical to the previous contents. Force the held slot to resend
+whenever a custom replacement is supplied so the client stays in sync.
+
+---
+ net/minecraft/world/entity/LivingEntity.java | 11 ++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -3307,10 +3307,17 @@ public abstract class LivingEntity extends Entity implements Attackable {
+ 				}
+ 
+ 				// Paper start - save the default replacement item and change it if necessary
+ 				final ItemStack defaultReplacement = itemStack;
+-				if (event != null && event.getReplacement() != null) {
++				boolean leafForceHeldSlotSync = false; // Leaf - track replacement usage
++				if (event != null && event.getReplacement() != null) {
+ 					itemStack = CraftItemStack.asNMSCopy(event.getReplacement());
++					leafForceHeldSlotSync = true; // Leaf - ensure slot resync when replacement provided
+ 				}
+ 				// Paper end
+ 				// CraftBukkit end
+ 				if (itemStack != this.useItem) {
+ 					this.setItemInHand(usedItemHand, itemStack);
+ 				}
++				if (leafForceHeldSlotSync && this instanceof net.minecraft.server.level.ServerPlayer serverPlayer2) {
++					((org.bukkit.craftbukkit.entity.CraftPlayer) serverPlayer2.getBukkitEntity()).updateInventory(); // Leaf - force held slot resend
++				}
+ 
+ 				if (!this.useItem.isEmpty()) {
+ 					this.checkEatingAchievements(this.useItem, itemStack);
+ 				}
