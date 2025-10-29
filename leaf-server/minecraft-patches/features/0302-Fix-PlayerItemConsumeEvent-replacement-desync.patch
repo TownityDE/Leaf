@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: ChatGPT <noreply@example.com>
+Date: Wed, 1 Jan 2025 00:00:00 +0000
+Subject: [PATCH] Fix PlayerItemConsumeEvent replacement slot desync
+
+When plugins keep or restore the consumed stack through
+PlayerItemConsumeEvent#setReplacement, the server keeps the item but the
+client removes it because no slot update is sent if the replacement stack
+is identical to the previous contents. Force the held slot to resend
+whenever a custom replacement is supplied so the client stays in sync.
+
+---
+ net/minecraft/world/entity/LivingEntity.java | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -3307,10 +3307,15 @@ public abstract class LivingEntity extends Entity implements Attackable {
+                     }
+ 
+                     // Paper start - save the default replacement item and change it if necessary
+                     final ItemStack defaultReplacement = itemStack;
++                    boolean shouldForceHeldSlotUpdate = false; // Leaf - track replacement usage
+                     if (event != null && event.getReplacement() != null) {
+                         itemStack = CraftItemStack.asNMSCopy(event.getReplacement());
++                        shouldForceHeldSlotUpdate = true; // Leaf - ensure slot resync when replacement provided
+                     }
+                     // Paper end
+                     // CraftBukkit end
+                     if (itemStack != this.useItem) {
+                         this.setItemInHand(usedItemHand, itemStack);
+                     }
++                    if (shouldForceHeldSlotUpdate && this instanceof ServerPlayer serverPlayer2) {
++                        serverPlayer2.containerMenu.forceHeldSlot(usedItemHand); // Leaf - fix replacement desync
++                    }
+ 
+                     if (!this.useItem.isEmpty()) {
+                         this.checkEatingAchievements(this.useItem, itemStack);
+                     }
